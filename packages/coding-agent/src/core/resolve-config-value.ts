@@ -112,6 +112,16 @@ function resolveTemplate(parts: TemplatePart[], env?: Record<string, string>): s
 	return resolved;
 }
 
+/** Expand environment references without allowing shell commands. */
+export function resolveConfigTemplateOrThrow(config: string, field: string): string {
+	if (config.startsWith("!")) throw new Error(`${field}: shell commands are not supported`);
+	const parts = parseConfigValueTemplate(config);
+	const value = resolveTemplate(parts);
+	if (value !== undefined) return value;
+	const missing = getTemplateEnvVarNames(parts).filter((name) => resolveEnvConfigValue(name) === undefined);
+	throw new Error(`${field}: missing or empty environment variable(s): ${missing.join(", ")}`);
+}
+
 export function getConfigValueEnvVarName(config: string): string | undefined {
 	const reference = parseConfigValueReference(config);
 	if (reference.type !== "template") return undefined;

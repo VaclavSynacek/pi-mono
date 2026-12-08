@@ -16,6 +16,7 @@ import {
 	ProviderCompatSchema,
 	ThinkingLevelMapSchema,
 } from "./pi-ai-schemas.ts";
+import { resolveConfigTemplateOrThrow } from "./resolve-config-value.ts";
 
 const SamplingParamsSchema = Type.Record(Type.String(), Type.Unknown());
 const SamplingParamsByThinkingLevelSchema = Type.Object(
@@ -200,8 +201,18 @@ export class ModelConfig {
 		}
 
 		const providers = new Map<string, ModelsJsonProvider>();
+		// Reject unresolved endpoints instead of loading built-in defaults with a different destination.
 		for (const [providerId, provider] of Object.entries(parsed.providers)) {
-			providers.set(providerId, deepFreeze(structuredClone(provider)));
+			const field = `models.json: providers.${providerId}`;
+			if (provider.baseUrl !== undefined) {
+				provider.baseUrl = resolveConfigTemplateOrThrow(provider.baseUrl, `${field}.baseUrl`);
+			}
+			for (const [index, model] of (provider.models ?? []).entries()) {
+				if (model.baseUrl !== undefined) {
+					model.baseUrl = resolveConfigTemplateOrThrow(model.baseUrl, `${field}.models.${index}.baseUrl`);
+				}
+			}
+			providers.set(providerId, deepFreeze(provider));
 		}
 		return new ModelConfig(providers);
 	}

@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { createAgentSessionServices } from "../src/core/agent-session-services.ts";
+import { ModelRuntime } from "../src/core/model-runtime.ts";
 
 const cliPath = resolve(__dirname, "../src/cli.ts");
 // --import takes a module specifier, not a filesystem path.
@@ -13,6 +14,7 @@ const sourceResolverUrl = pathToFileURL(resolve(__dirname, "../src/experimental/
 const tempDirs: string[] = [];
 
 afterEach(() => {
+	vi.unstubAllEnvs();
 	for (const dir of tempDirs.splice(0)) {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -70,6 +72,43 @@ async function runWithInvalidModelsJson(args: string[], input = ""): Promise<{ s
 function countOccurrences(text: string, search: string): number {
 	return text.split(search).length - 1;
 }
+
+describe("models.json baseUrl interpolation", () => {
+	it("expands provider and model URLs", async () => {
+		vi.stubEnv("TEST_PI_ENDPOINT", "http://127.0.0.1:9");
+		const { agentDir } = createDirsWithInvalidModelsJson();
+		const modelsPath = join(agentDir, "models.json");
+		writeFileSync(
+			modelsPath,
+			JSON.stringify({
+				providers: {
+					local: {
+						baseUrl: `\${TEST_PI_ENDPOINT}/v1`,
+						api: "openai-completions",
+						apiKey: "test",
+						models: [{ id: "default" }, { id: "override", baseUrl: "$TEST_PI_ENDPOINT/override" }],
+					},
+				},
+			}),
+		);
+		const runtime = await ModelRuntime.create({ modelsPath, refreshOnCreate: false });
+		expect(runtime.getModel("local", "default")?.baseUrl).toBe("http://127.0.0.1:9/v1");
+		expect(runtime.getModel("local", "override")?.baseUrl).toBe("http://127.0.0.1:9/override");
+	});
+
+	it.each([
+		["$TEST_PI_MISSING_ENDPOINT", "missing or empty environment variable(s): TEST_PI_MISSING_ENDPOINT"],
+		["!echo http://127.0.0.1:9", "shell commands are not supported"],
+	])("rejects %s instead of falling back to the built-in endpoint", async (baseUrl, reason) => {
+		vi.stubEnv("TEST_PI_MISSING_ENDPOINT", undefined);
+		const { agentDir } = createDirsWithInvalidModelsJson();
+		const modelsPath = join(agentDir, "models.json");
+		writeFileSync(modelsPath, JSON.stringify({ providers: { openai: { baseUrl } } }));
+		await expect(ModelRuntime.create({ modelsPath, refreshOnCreate: false })).rejects.toThrow(
+			`models.json: providers.openai.baseUrl: ${reason}`,
+		);
+	});
+});
 
 // Regression tests for https://github.com/earendil-works/pi/issues/12522: only interactive mode and --list-models reported models.json errors, so
 // print, JSON and RPC modes failed with "Model not found" or "No API key found" and never named the cause.

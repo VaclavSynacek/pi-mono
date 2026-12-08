@@ -66,6 +66,8 @@ The dummy key makes the model available to Pi; Ollama ignores it. For an authent
 
 Opening `/model` reloads the file. A `models` entry adds or replaces a model with the same ID on that provider. Use `modelOverrides` to change metadata for an existing built-in or extension-provided model without replacing the provider's model list. Unknown override IDs are ignored.
 
+Provider and custom model `baseUrl` values support `$NAME` and `${NAME}` interpolation when Pi loads `models.json`, including on reload. For example, use `"baseUrl": "${SOME_API_URL}/v1"`. Use `$$` for a literal `$`. Shell commands are not supported. If a referenced variable is missing or empty, Pi rejects the config load rather than falling back to another endpoint.
+
 To route a built-in provider through a proxy, set only its `baseUrl`. Its models and authentication stay unchanged:
 
 ```json
